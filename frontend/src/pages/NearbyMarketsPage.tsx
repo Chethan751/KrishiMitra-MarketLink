@@ -1,24 +1,48 @@
 import React, { useState, useMemo } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Search, MapPin, Phone, Building2, RefreshCw, AlertCircle, ShieldCheck } from 'lucide-react';
+import {
+  Search,
+  Phone,
+  Building2,
+  RefreshCw,
+  AlertCircle,
+  ShieldCheck,
+  Navigation,
+  CheckCircle2,
+  XCircle,
+  RotateCcw,
+} from 'lucide-react';
 import { marketService } from '../services';
 import { MarketNearby } from '../types';
+import { MarketMap } from '../components/markets/MarketMap';
 
 export const NearbyMarketsPage: React.FC = () => {
   const outletContext = useOutletContext<{ currentLanguage?: 'kn' | 'en' } | null>();
   const currentLanguage = outletContext?.currentLanguage || 'en';
   const kn = currentLanguage === 'kn';
 
-  // State
-  const [origin] = useState<{ lat: number; lng: number; name: string }>({
+  // State: Honest origin management (explicitly tracks whether coordinates are from verified user GPS)
+  const [origin, setOrigin] = useState<{
+    lat: number;
+    lng: number;
+    name: string;
+    isUserGps: boolean;
+  }>({
     lat: 12.9716,
     lng: 77.5946,
-    name: 'Bengaluru (Karnataka)',
+    name: 'Bengaluru (Karnataka Default Reference)',
+    isUserGps: false,
   });
+
   const [radiusKm, setRadiusKm] = useState<number>(100);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedMarketId, setSelectedMarketId] = useState<number | null>(null);
+  const [isLocating, setIsLocating] = useState<boolean>(false);
+  const [locationNotice, setLocationNotice] = useState<{
+    type: 'success' | 'info' | 'warning' | 'error';
+    message: string;
+  } | null>(null);
 
   // Fetch nearby markets using geodetic distance API
   const {
@@ -35,7 +59,7 @@ export const NearbyMarketsPage: React.FC = () => {
         latitude: origin.lat,
         longitude: origin.lng,
         radius_km: radiusKm,
-        limit: 30,
+        limit: 50,
       }),
     staleTime: 5 * 60 * 1000,
   });
@@ -55,7 +79,7 @@ export const NearbyMarketsPage: React.FC = () => {
     );
   }, [rawMarkets, searchQuery]);
 
-  // Selected market
+  // Active / Selected market
   const activeMarket = useMemo(() => {
     if (selectedMarketId) {
       const found = filteredMarkets.find((m) => m.id === selectedMarketId);
@@ -64,47 +88,77 @@ export const NearbyMarketsPage: React.FC = () => {
     return filteredMarkets[0] || null;
   }, [filteredMarkets, selectedMarketId]);
 
-  // Compute map canvas normalized positions (percentage 10% - 90%)
-  const mappedPinCoordinates = useMemo(() => {
-    if (filteredMarkets.length === 0) return [];
-
-    const validWithCoords = filteredMarkets.filter(
-      (m) => m.latitude != null && m.longitude != null
-    );
-    if (validWithCoords.length === 0) return [];
-
-    let minLat = Math.min(...validWithCoords.map((m) => Number(m.latitude)));
-    let maxLat = Math.max(...validWithCoords.map((m) => Number(m.latitude)));
-    let minLng = Math.min(...validWithCoords.map((m) => Number(m.longitude)));
-    let maxLng = Math.max(...validWithCoords.map((m) => Number(m.longitude)));
-
-    // Prevent divide-by-zero if single point
-    if (minLat === maxLat) {
-      minLat -= 0.1;
-      maxLat += 0.1;
-    }
-    if (minLng === maxLng) {
-      minLng -= 0.1;
-      maxLng += 0.1;
+  // Geolocation permission and coordinate acquisition workflow
+  const handleRequestLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationNotice({
+        type: 'error',
+        message: kn
+          ? 'ನಿಮ್ಮ ಬ್ರೌಸರ್ ಜಿಪಿಎಸ್ ಸ್ಥಳವನ್ನು ಬೆಂಬಲಿಸುವುದಿಲ್ಲ.'
+          : 'Geolocation is not supported by your browser.',
+      });
+      return;
     }
 
-    return validWithCoords.map((m) => {
-      const lat = Number(m.latitude);
-      const lng = Number(m.longitude);
-      const x = 12 + ((lng - minLng) / (maxLng - minLng)) * 76;
-      // Invert Y because latitude increases northward (top of map)
-      const y = 88 - ((lat - minLat) / (maxLat - minLat)) * 76;
-      return {
-        market: m,
-        x: Math.min(88, Math.max(12, x)),
-        y: Math.min(88, Math.max(12, y)),
-      };
+    setIsLocating(true);
+    setLocationNotice({
+      type: 'info',
+      message: kn ? 'ನಿಮ್ಮ ಜಿಪಿಎಸ್ ಸ್ಥಳ ಪಡೆಯಲಾಗುತ್ತಿದೆ...' : 'Acquiring GPS location...',
     });
-  }, [filteredMarkets]);
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setIsLocating(false);
+        setOrigin({
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+          name: kn
+            ? 'ನಿಮ್ಮ ಫಾರ್ಮ್ ಸ್ಥಳ (ಜಿಪಿಎಸ್ ಪರಿಶೀಲಿಸಲಾಗಿದೆ)'
+            : 'Your Farm Location (GPS Verified)',
+          isUserGps: true,
+        });
+        setLocationNotice({
+          type: 'success',
+          message: kn
+            ? 'ನಿಮ್ಮ ಜಿಪಿಎಸ್ ಸ್ಥಳವನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಗುರುತಿಸಲಾಗಿದೆ. ಹತ್ತಿರದ ಮಂಡಿಗಳನ್ನು ನವೀಕರಿಸಲಾಗಿದೆ.'
+            : 'GPS location acquired. Nearby APMC markets updated based on your coordinates.',
+        });
+      },
+      (err) => {
+        setIsLocating(false);
+        if (err.code === err.PERMISSION_DENIED) {
+          setLocationNotice({
+            type: 'warning',
+            message: kn
+              ? 'ಸ್ಥಳದ ಅನುಮತಿಯನ್ನು ನಿರಾಕರಿಸಲಾಗಿದೆ. ಕರ್ನಾಟಕ ಕೇಂದ್ರ ಉಲ್ಲೇಖವನ್ನು ಬಳಸಲಾಗುತ್ತಿದೆ.'
+              : 'Location permission was denied. Continuing with Karnataka central reference center.',
+          });
+        } else {
+          setLocationNotice({
+            type: 'warning',
+            message: kn
+              ? 'ಜಿಪಿಎಸ್ ಸಿಗ್ನಲ್ ಪಡೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಪೂರ್ವನಿಯೋಜಿತ ಉಲ್ಲೇಖವನ್ನು ಬಳಸಲಾಗುತ್ತಿದೆ.'
+              : 'Unable to acquire GPS fix. Continuing with Karnataka central reference center.',
+          });
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  };
+
+  const handleResetLocation = () => {
+    setOrigin({
+      lat: 12.9716,
+      lng: 77.5946,
+      name: 'Bengaluru (Karnataka Default Reference)',
+      isUserGps: false,
+    });
+    setLocationNotice(null);
+  };
 
   return (
     <div className="mx-auto max-w-[1440px] px-6 py-10 md:px-20 space-y-6">
-      {/* Page Title */}
+      {/* Page Title & Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold text-foreground md:text-4xl">
@@ -112,28 +166,134 @@ export const NearbyMarketsPage: React.FC = () => {
           </h1>
           <p className="mt-1 text-muted-foreground">
             {kn
-              ? 'ಕರ್ನಾಟಕದ ಅಧಿಕೃತ ಎಪಿಎಂಸಿ ಮಂಡಿಗಳನ್ನು ನೇರ ದೂರ ಮತ್ತು ವಿಳಾಸದೊಂದಿಗೆ ಹುಡುಕಿ'
-              : 'Find verified Karnataka APMC wholesale markets by straight-line distance and district.'}
+              ? 'ಕರ್ನಾಟಕದ ಅಧಿಕೃತ ಎಪಿಎಂಸಿ ಮಂಡಿಗಳನ್ನು ನೈಜ ನಕ್ಷೆ ಮತ್ತು ನೇರ ದೂರದೊಂದಿಗೆ ಅನ್ವೇಷಿಸಿ'
+              : 'Explore verified Karnataka APMC wholesale markets with live OpenStreetMap tiles and straight-line distances.'}
           </p>
-          <p className="text-sm text-primary font-medium mt-1">
-            {kn
-              ? 'ಅಧಿಕೃತ ಕೃಷಿ ಮಾರುಕಟ್ಟೆ ಪ್ರಾಧಿಕಾರದಿಂದ ಪರಿಶೀಲಿಸಲಾದ ಸ್ಥಳಗಳು'
-              : 'Verified APMC Yards & Sub-Yards across Karnataka'}
+          <p className="text-sm text-primary font-medium mt-1 flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 text-primary" />
+            <span>
+              {kn
+                ? 'ಅಧಿಕೃತ ಕೃಷಿ ಮಾರುಕಟ್ಟೆ ಪ್ರಾಧಿಕಾರದಿಂದ ಪರಿಶೀಲಿಸಲಾದ ಸ್ಥಳಗಳು ಮತ್ತು ನಿರ್ದೇಶಾಂಕಗಳು'
+                : 'Verified APMC Yards & Sub-Yards across Karnataka'}
+            </span>
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => refetch()}
-          disabled={isFetching}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-border bg-card text-foreground hover:bg-secondary transition-colors self-start sm:self-center disabled:opacity-50"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 text-primary ${isFetching ? 'animate-spin' : ''}`} />
-          <span>{kn ? 'ನವೀಕರಿಸಿ' : 'Refresh'}</span>
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-center flex-wrap">
+          <button
+            type="button"
+            onClick={handleRequestLocation}
+            disabled={isLocating}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+              origin.isUserGps
+                ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
+                : 'border-border bg-card text-foreground hover:bg-secondary'
+            }`}
+          >
+            <Navigation
+              className={`w-3.5 h-3.5 ${
+                isLocating
+                  ? 'animate-spin text-primary'
+                  : origin.isUserGps
+                  ? 'text-emerald-600'
+                  : 'text-primary'
+              }`}
+            />
+            <span>
+              {isLocating
+                ? kn
+                  ? 'ಸ್ಥಳ ಪತ್ತೆಮಾಡಲಾಗುತ್ತಿದೆ...'
+                  : 'Locating...'
+                : origin.isUserGps
+                ? kn
+                  ? 'ಜಿಪಿಎಸ್ ಸಕ್ರಿಯವಾಗಿದೆ'
+                  : 'GPS Location Active'
+                : kn
+                ? 'ನನ್ನ ಸ್ಥಳ ಬಳಸಿ'
+                : 'Use My Location'}
+            </span>
+          </button>
+
+          {origin.isUserGps && (
+            <button
+              type="button"
+              onClick={handleResetLocation}
+              className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+              title={kn ? 'ಮರುಹೊಂದಿಸಿ' : 'Reset to default center'}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-border bg-card text-foreground hover:bg-secondary transition-colors disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-primary ${isFetching ? 'animate-spin' : ''}`} />
+            <span>{kn ? 'ನವೀಕರಿಸಿ' : 'Refresh'}</span>
+          </button>
+        </div>
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-5">
+      {/* Geolocation Feedback Notice */}
+      {locationNotice && (
+        <div
+          className={`flex items-center justify-between p-3 rounded-xl border text-xs ${
+            locationNotice.type === 'success'
+              ? 'border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200'
+              : locationNotice.type === 'error'
+              ? 'border-destructive/20 bg-destructive/10 text-destructive'
+              : 'border-amber-200 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {locationNotice.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            )}
+            <span>{locationNotice.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLocationNotice(null)}
+            className="text-xs font-bold hover:opacity-80 p-1"
+          >
+            <XCircle className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Origin Center Status Pill */}
+      <div className="flex items-center justify-between flex-wrap gap-2 text-xs text-muted-foreground px-1 py-0.5">
+        <div className="flex items-center gap-2">
+          <span className="font-semibold text-foreground">
+            {kn ? 'ಲೆಕ್ಕಾಚಾರದ ಕೇಂದ್ರ:' : 'Distance Origin:'}
+          </span>
+          <span
+            className={`font-medium px-2 py-0.5 rounded-full ${
+              origin.isUserGps
+                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                : 'bg-secondary text-muted-foreground'
+            }`}
+          >
+            {origin.name}
+          </span>
+        </div>
+        <span className="text-[11px] text-muted-foreground">
+          {origin.isUserGps
+            ? kn
+              ? 'ಪರಿಶೀಲಿಸಿದ ಜಿಪಿಎಸ್ ನಿರ್ದೇಶಾಂಕಗಳು'
+              : 'Accurate to your device GPS'
+            : kn
+              ? 'ಪೂರ್ವನಿಯೋಜಿತ ಕರ್ನಾಟಕ ಉಲ್ಲೇಖ ಬಿಂದು'
+              : 'Default Karnataka central reference point'}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-6 lg:grid-cols-5">
         {/* Left Column: Filter Controls and Market List */}
         <div className="space-y-4 lg:col-span-2">
           {/* Search & Radius Filter */}
@@ -175,7 +335,7 @@ export const NearbyMarketsPage: React.FC = () => {
           </div>
 
           {/* Markets List Container */}
-          <div className="space-y-3 max-h-[620px] overflow-y-auto pr-1">
+          <div className="space-y-3 max-h-[640px] overflow-y-auto pr-1">
             {isLoading ? (
               <div className="p-8 text-center bg-card rounded-2xl border border-border">
                 <RefreshCw className="w-6 h-6 text-primary animate-spin mx-auto mb-2" />
@@ -235,9 +395,13 @@ export const NearbyMarketsPage: React.FC = () => {
                             : 'bg-muted text-muted-foreground'
                         }`}
                       >
-                        {m.is_apmc_registered
+                        {m.market_type === 'sub_market_yard'
                           ? kn
-                            ? 'ಎಪಿಎಂಸಿ ನೋಂದಾಯಿತ'
+                            ? 'ಉಪ ಪ್ರಾಂಗಣ'
+                            : 'Sub-Yard'
+                          : m.is_apmc_registered
+                          ? kn
+                            ? 'ಎಪಿಎಂಸಿ ಪ್ರಾಂಗಣ'
                             : 'APMC Yard'
                           : kn
                           ? 'ಇತರೆ'
@@ -248,6 +412,7 @@ export const NearbyMarketsPage: React.FC = () => {
                     <p className="text-xs text-muted-foreground mt-1">
                       {m.district} {m.taluk ? `• Taluk: ${m.taluk}` : ''} •{' '}
                       <span className="font-semibold text-foreground">{m.distance_km} km</span>
+                      <span className="text-[11px] ml-1 text-muted-foreground">(straight-line)</span>
                     </p>
 
                     {m.address && (
@@ -274,93 +439,77 @@ export const NearbyMarketsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Column: Spatial Map Canvas with Geodetic Placement */}
-        <div
-          className="relative min-h-[500px] overflow-hidden rounded-3xl border border-border bg-secondary p-0 lg:col-span-3 shadow-md flex flex-col justify-between"
-          style={{ boxShadow: 'var(--shadow-soft)' }}
-        >
-          {/* Background Map Graphic Grid */}
-          <svg className="absolute inset-0 h-full w-full" preserveAspectRatio="none" viewBox="0 0 100 100">
-            <path d="M0 60 Q30 50 50 55 T100 45" className="stroke-border" strokeWidth="1.5" fill="none" />
-            <path d="M45 0 Q50 40 55 100" className="stroke-border" strokeWidth="1.5" fill="none" />
-            <path d="M0 20 L100 80" className="stroke-border" strokeWidth="1" fill="none" />
-            <circle cx="50" cy="50" r="40" className="stroke-border" strokeWidth="0.8" strokeDasharray="3 3" fill="none" />
-            <circle cx="50" cy="50" r="20" className="stroke-border" strokeWidth="0.8" strokeDasharray="3 3" fill="none" />
-          </svg>
-
-          {/* Center Origin Indicator */}
-          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none text-center">
-            <span className="inline-block w-3 h-3 rounded-full bg-emerald-600 ring-4 ring-emerald-200 animate-pulse" />
-            <p className="text-[11px] font-bold text-foreground/80 mt-1 bg-card/80 px-2 py-0.5 rounded backdrop-blur border border-border">
-              Origin: {origin.name}
-            </p>
+        {/* Right Column: Real Leaflet Map with OpenStreetMap Tiles */}
+        <div className="space-y-4 lg:col-span-3">
+          <div className="h-[520px] w-full">
+            <MarketMap
+              markets={filteredMarkets}
+              selectedMarketId={activeMarket?.id || null}
+              onSelectMarket={(market) => setSelectedMarketId(market.id)}
+              origin={origin}
+              radiusKm={radiusKm}
+              currentLanguage={currentLanguage}
+            />
           </div>
 
-          {/* Dynamic Pin Coordinates */}
-          {mappedPinCoordinates.map(({ market: m, x, y }) => {
-            const isSelected = activeMarket?.id === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setSelectedMarketId(m.id)}
-                className="absolute -translate-x-1/2 -translate-y-full transition-transform hover:scale-125 cursor-pointer z-10"
-                style={{ left: `${x}%`, top: `${y}%` }}
-                title={`${m.name} (${m.distance_km} km)`}
-              >
-                <MapPin
-                  size={isSelected ? 42 : 30}
-                  className={
-                    isSelected
-                      ? 'fill-amber-500 text-amber-950 drop-shadow-md'
-                      : 'fill-primary text-primary-foreground drop-shadow-sm'
-                  }
-                />
-              </button>
-            );
-          })}
-
-          {/* Selected Market Info Card Overlay */}
-          {activeMarket ? (
-            <div className="relative z-20 m-4 sm:m-6 self-end max-w-sm rounded-2xl border border-border bg-card/95 p-4 shadow-xl backdrop-blur">
-              <div className="flex items-start justify-between gap-2">
+          {/* Selected Market Detail Highlight Card */}
+          {activeMarket && (
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur">
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
                 <div>
-                  <b className="text-foreground text-base block">{activeMarket.name}</b>
-                  {activeMarket.kannada_name && (
-                    <span className="text-xs text-primary font-medium">{activeMarket.kannada_name}</span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    <b className="text-foreground text-lg">{activeMarket.name}</b>
+                    {activeMarket.kannada_name && (
+                      <span className="text-xs text-primary font-medium">
+                        ({activeMarket.kannada_name})
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    District:{' '}
+                    <span className="font-semibold text-foreground">{activeMarket.district}</span>
+                    {activeMarket.taluk ? ` • Taluk: ${activeMarket.taluk}` : ''}
+                  </p>
                 </div>
-                <span className="text-xs font-bold text-primary bg-secondary px-2 py-0.5 rounded-full shrink-0">
-                  {activeMarket.distance_km} km away
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-xs font-bold text-primary bg-secondary px-3 py-1 rounded-full">
+                    {activeMarket.distance_km} km away
+                  </span>
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground mt-1.5">
-                District: <span className="font-semibold text-foreground">{activeMarket.district}</span>
-                {activeMarket.taluk ? ` • Taluk: ${activeMarket.taluk}` : ''}
-              </p>
+
               {activeMarket.address && (
-                <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
+                <p className="text-xs text-muted-foreground mt-2 line-clamp-2">
+                  <span className="font-semibold text-foreground">
+                    {kn ? 'ವಿಳಾಸ:' : 'Address:'}{' '}
+                  </span>
                   {activeMarket.address}
                 </p>
               )}
-              {activeMarket.phone && (
-                <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1 font-mono">
-                  <Phone size={12} className="text-primary" /> {activeMarket.phone}
-                </p>
-              )}
-              <div className="mt-3 pt-2 border-t border-border flex items-center justify-between text-[11px] text-muted-foreground">
-                <span>{activeMarket.distance_note}</span>
-                <span className="font-semibold text-primary">APMC Yard</span>
+
+              <div className="mt-3 pt-2.5 border-t border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-muted-foreground">
+                <div className="flex items-center gap-3">
+                  <span className="flex items-center gap-1">
+                    <Building2 size={13} className="text-primary" />
+                    <span>
+                      {activeMarket.market_type
+                        ? activeMarket.market_type.replace(/_/g, ' ')
+                        : 'APMC Market Yard'}
+                    </span>
+                  </span>
+                  {activeMarket.phone && (
+                    <span className="flex items-center gap-1 font-mono">
+                      <Phone size={12} className="text-primary" />
+                      <span>{activeMarket.phone}</span>
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] text-muted-foreground italic">
+                  {activeMarket.distance_note || 'Straight-line geodetic distance'}
+                </span>
               </div>
             </div>
-          ) : (
-            <div />
           )}
-
-          {/* Footnote on geodetic distance */}
-          <div className="relative z-10 p-4 text-[11px] text-muted-foreground bg-card/70 border-t border-border backdrop-blur">
-            Straight-line geodetic distances calculated from Karnataka APMC verified coordinates. Road routing and driving directions will be integrated with map tile services.
-          </div>
         </div>
       </div>
     </div>

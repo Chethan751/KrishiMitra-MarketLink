@@ -3,6 +3,7 @@ export * from './crop';
 export * from './price';
 export * from './smartSell';
 export * from './buyer';
+export * from './enquiry';
 export * from './trends';
 export * from './demand';
 export * from './planner';
