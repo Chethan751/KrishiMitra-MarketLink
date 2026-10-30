@@ -158,16 +158,31 @@ class PriceService:
         district: Optional[str] = None,
         variety: Optional[str] = None,
         grade: Optional[str] = None,
+        date_from: Optional[datetime.date] = None,
+        date_to: Optional[datetime.date] = None,
         reported_date_from: Optional[datetime.date] = None,
         reported_date_to: Optional[datetime.date] = None,
         verification_status: Optional[str] = "verified",
         include_superseded: bool = False,
+        search: Optional[str] = None,
+        sort_by: Optional[str] = "reported_date",
+        sort_order: Optional[str] = "desc",
         as_of: Optional[datetime.date] = None,
     ) -> PriceListResponse:
         """
         Retrieves paginated price records matching query criteria.
         Farmer-facing queries default to verified, non-superseded observations only.
+        Composes filters using strict logical AND conditions.
         """
+        eff_date_from = date_from or reported_date_from
+        eff_date_to = date_to or reported_date_to
+
+        if eff_date_from and eff_date_to and eff_date_from > eff_date_to:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Invalid date range: date_from must be on or before date_to",
+            )
+
         crop_id = None
         if crop_code:
             crop = self.crop_repo.get_by_code(db, crop_code)
@@ -212,10 +227,13 @@ class PriceService:
             district=district,
             variety=variety,
             grade=grade,
-            reported_date_from=reported_date_from,
-            reported_date_to=reported_date_to,
+            reported_date_from=eff_date_from,
+            reported_date_to=eff_date_to,
             verification_status=verification_status,
             include_superseded=include_superseded,
+            search=search,
+            sort_by=sort_by,
+            sort_order=sort_order,
         )
 
         total_pages = math.ceil(total / page_size) if total > 0 else 0
@@ -595,4 +613,53 @@ class PriceService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Cycle detected in price correction lineage between record {candidate_record_id} and record {target_replaced_id}.",
             )
+
+    def approve_price(
+        self,
+        db: Session,
+        price_id: int,
+        as_of: Optional[datetime.date] = None,
+    ) -> MarketPriceResponse:
+        """
+        Approves an unverified or flagged price observation, transitioning it to 'verified'.
+        """
+        record = self.price_repo.get_by_id(db=db, price_id=price_id)
+        if not record:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Market price observation with ID {price_id} not found.",
+            )
+
+        updated = self.price_repo.update_verification_status(
+            db=db,
+            price_id=price_id,
+            new_status="verified",
+        )
+        return self._to_price_response(updated, as_of)
+
+    def reject_price(
+        self,
+        db: Session,
+        price_id: int,
+        rejection_reason: str,
+        as_of: Optional[datetime.date] = None,
+    ) -> MarketPriceResponse:
+        """
+        Rejects an unverified or anomalous observation, recording the mandatory audit explanation.
+        """
+        record = self.price_repo.get_by_id(db=db, price_id=price_id)
+        if not record:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Market price observation with ID {price_id} not found.",
+            )
+
+        updated = self.price_repo.update_verification_status(
+            db=db,
+            price_id=price_id,
+            new_status="rejected",
+            anomaly_reason=rejection_reason,
+        )
+        return self._to_price_response(updated, as_of)
+
 

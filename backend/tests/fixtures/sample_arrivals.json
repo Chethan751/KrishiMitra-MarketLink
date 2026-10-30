@@ -1,0 +1,35 @@
+[
+  {
+    "commodity": "Potato",
+    "market": "Kolar",
+    "district": "Kolar",
+    "variety": "Local",
+    "arrival_date": "30/10/2026",
+    "arrival_quantity": "250.50",
+    "arrival_unit": "Tonnes",
+    "source": "Karnataka ReMS (Sample Bulletin)",
+    "id": "arr_001"
+  },
+  {
+    "commodity": "Ragi",
+    "market": "Yeshwanthpur",
+    "district": "Bengaluru Urban",
+    "variety": "Local",
+    "arrival_date": "30/10/2026",
+    "arrival_quantity": "800.00",
+    "arrival_unit": "Quintals",
+    "source": "Karnataka ReMS (Sample Bulletin)",
+    "id": "arr_002"
+  },
+  {
+    "commodity": "Bengal Gram",
+    "market": "Kalaburagi",
+    "district": "Kalaburagi",
+    "variety": "FAQ",
+    "arrival_date": "30/10/2026",
+    "arrival_quantity": "120.00",
+    "arrival_unit": "Tonnes",
+    "source": "Karnataka ReMS (Sample Bulletin)",
+    "id": "arr_003"
+  }
+]

@@ -17,13 +17,22 @@ export const FreshnessIndicator: React.FC<FreshnessIndicatorProps> = ({
   className = '',
   compact = false,
 }) => {
-  const config = {
+  const statusMap: Record<
+    FreshnessStatus,
+    {
+      color: string;
+      dot: string;
+      icon: React.ComponentType<{ className?: string }>;
+      label: string;
+      detail: string;
+    }
+  > = {
     awaiting_ingestion: {
       color: 'bg-amber-50 text-amber-800 border-amber-200',
       dot: 'bg-amber-500',
       icon: Clock,
       label: 'Awaiting Live Ingestion',
-      detail: 'Phase 3 Ingestion Pipeline',
+      detail: 'Market Linkage Ingestion Pipeline',
     },
     fresh: {
       color: 'bg-emerald-50 text-emerald-800 border-emerald-200',
@@ -31,6 +40,13 @@ export const FreshnessIndicator: React.FC<FreshnessIndicatorProps> = ({
       icon: CheckCircle2,
       label: 'Live / Fresh Data',
       detail: 'Updated within 24h',
+    },
+    delayed: {
+      color: 'bg-amber-50 text-amber-800 border-amber-200',
+      dot: 'bg-amber-500',
+      icon: Clock,
+      label: 'Delayed Trade Session',
+      detail: 'Trade session > 1 day old',
     },
     stale: {
       color: 'bg-rose-50 text-rose-800 border-rose-200',
@@ -44,9 +60,18 @@ export const FreshnessIndicator: React.FC<FreshnessIndicatorProps> = ({
       dot: 'bg-blue-500',
       icon: RefreshCw,
       label: 'Synchronizing Mandis',
-      detail: 'Connecting to e-NAM',
+      detail: 'Connecting to e-NAM / AGMARKNET',
     },
-  }[status];
+  };
+
+  const config =
+    statusMap[status] || {
+      color: 'bg-gray-50 text-gray-800 border-gray-200',
+      dot: 'bg-gray-500',
+      icon: Clock,
+      label: 'Market Data',
+      detail: '',
+    };
 
   const Icon = config.icon;
 
@@ -84,4 +109,3 @@ export const FreshnessIndicator: React.FC<FreshnessIndicatorProps> = ({
     </div>
   );
 };
-

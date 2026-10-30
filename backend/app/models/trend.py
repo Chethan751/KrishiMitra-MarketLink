@@ -1,7 +1,20 @@
 import datetime
 from decimal import Decimal
 from typing import Optional, TYPE_CHECKING
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.db.base import Base
@@ -33,7 +46,35 @@ class DemandTrend(Base):
     volume_unit: Mapped[str] = mapped_column(String(50), default="Quintals", nullable=False)
 
     price_change_percentage: Mapped[Optional[Decimal]] = mapped_column(Numeric(6, 2), nullable=True, doc="Price delta percentage over comparative period")
+    arrival_change_percentage: Mapped[Optional[Decimal]] = mapped_column(Numeric(6, 2), nullable=True, doc="Arrival volume delta percentage over comparative period")
     trend_direction: Mapped[Optional[str]] = mapped_column(String(20), nullable=True, doc="'up', 'down', or 'stable'")
+    demand_signal: Mapped[Optional[str]] = mapped_column(
+        String(50),
+        nullable=True,
+        doc="Rule-based transparent demand signal ('strong_demand', 'moderate_demand', 'weak_demand', 'supply_surge', 'insufficient_data', 'indeterminate')"
+    )
+
+    data_sufficiency_status: Mapped[str] = mapped_column(
+        String(50),
+        default="insufficient_data",
+        server_default="insufficient_data",
+        nullable=False,
+        doc="Sufficiency status: 'sufficient', 'insufficient_data', 'single_observation_only', 'no_data'"
+    )
+    confidence_level: Mapped[str] = mapped_column(
+        String(20),
+        default="low",
+        server_default="low",
+        nullable=False,
+        doc="Statistical confidence rating: 'high', 'medium', 'low'"
+    )
+    sample_size: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        server_default=text("0"),
+        nullable=False,
+        doc="Count of verified observations analyzed in this period"
+    )
 
     calculation_methodology: Mapped[str] = mapped_column(
         Text,
@@ -44,6 +85,16 @@ class DemandTrend(Base):
         Text,
         nullable=False,
         doc="Full citation of the official datasets used to compute this indicator"
+    )
+    source_record_ids: Mapped[Optional[str]] = mapped_column(
+        Text,
+        nullable=True,
+        doc="JSON list or comma-separated list of contributing source record IDs for audit lineage"
+    )
+    inferred_signal_rationale: Mapped[Optional[str]] = mapped_column(
+        Text,
+        nullable=True,
+        doc="Explicit reasoning separating observed factual metrics from derived market interpretations"
     )
 
     is_forecast: Mapped[bool] = mapped_column(
@@ -70,4 +121,4 @@ class DemandTrend(Base):
     )
 
     def __repr__(self) -> str:
-        return f"<DemandTrend(crop_id={self.crop_id}, period_type='{self.period_type}', end={self.period_end}, avg_price={self.average_modal_price})>"
+        return f"<DemandTrend(crop_id={self.crop_id}, period_type='{self.period_type}', end={self.period_end}, signal='{self.demand_signal}', sufficiency='{self.data_sufficiency_status}')>"

@@ -3,9 +3,24 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
+from backend.app.ingestion.mappings import DISTRICT_ALIASES, normalize_district
 from backend.app.models.crop import Crop
 from backend.app.models.market import Market
 from backend.app.models.price import MarketPrice
+
+
+def _resolve_district_targets(district: str) -> List[str]:
+    """Resolves raw district search input into canonical name and all bidirectional regional aliases."""
+    raw = district.strip().lower()
+    targets = {raw}
+    canonical, _ = normalize_district(district)
+    if canonical:
+        canon_lower = canonical.lower()
+        targets.add(canon_lower)
+        for alias, c_name in DISTRICT_ALIASES.items():
+            if c_name.lower() == canon_lower:
+                targets.add(alias.lower())
+    return list(targets)
 
 
 class PriceRepository:
@@ -42,10 +57,15 @@ class PriceRepository:
         reported_date_to: Optional[datetime.date] = None,
         verification_status: Optional[str] = "verified",
         include_superseded: bool = False,
+        search: Optional[str] = None,
+        sort_by: Optional[str] = "reported_date",
+        sort_order: Optional[str] = "desc",
     ) -> Tuple[List[MarketPrice], int]:
         """
         Retrieves paginated price records with multi-dimensional filtering.
         Defaults to verified and non-superseded records only.
+        District filtering is performed through the associated market's canonical district field
+        and verbatim recorded district, resolving regional aliases (e.g. Tumkur -> Tumakuru, Bellary -> Ballari).
         """
         query = select(MarketPrice).options(
             joinedload(MarketPrice.crop),
@@ -64,13 +84,23 @@ class PriceRepository:
         if market_id is not None:
             query = query.where(MarketPrice.market_id == market_id)
 
-        if district:
-            query = query.where(func.lower(MarketPrice.district) == district.strip().lower())
+        is_market_joined = False
 
-        if variety:
+        if district and district.strip():
+            targets = _resolve_district_targets(district)
+            query = query.join(Market, MarketPrice.market_id == Market.id)
+            is_market_joined = True
+            query = query.where(
+                or_(
+                    func.lower(Market.district).in_(targets),
+                    func.lower(MarketPrice.district).in_(targets),
+                )
+            )
+
+        if variety and variety.strip():
             query = query.where(func.lower(MarketPrice.variety) == variety.strip().lower())
 
-        if grade:
+        if grade and grade.strip():
             query = query.where(func.lower(MarketPrice.grade) == grade.strip().lower())
 
         if reported_date_from:
@@ -79,11 +109,45 @@ class PriceRepository:
         if reported_date_to:
             query = query.where(MarketPrice.reported_date <= reported_date_to)
 
+        if search and search.strip():
+            term = f"%{search.strip().lower()}%"
+            query = query.outerjoin(Crop, MarketPrice.crop_id == Crop.id)
+            if not is_market_joined:
+                query = query.join(Market, MarketPrice.market_id == Market.id)
+                is_market_joined = True
+            query = query.where(
+                or_(
+                    func.lower(MarketPrice.crop_name).like(term),
+                    func.lower(MarketPrice.market_name).like(term),
+                    func.lower(MarketPrice.district).like(term),
+                    func.lower(Crop.name).like(term),
+                    func.lower(Crop.code).like(term),
+                    Crop.kannada_name.like(f"%{search.strip()}%"),
+                    func.lower(Market.name).like(term),
+                    func.lower(Market.district).like(term),
+                    Market.kannada_name.like(f"%{search.strip()}%"),
+                )
+            )
+
+        # Dynamic Sorting
+        order_col = MarketPrice.reported_date
+        if sort_by == "modal_price":
+            order_col = MarketPrice.modal_price
+        elif sort_by == "crop_name":
+            order_col = MarketPrice.crop_name
+        elif sort_by == "market_name":
+            order_col = MarketPrice.market_name
+
+        if sort_order and sort_order.lower() == "asc":
+            order_clauses = [order_col.asc(), MarketPrice.id.asc()]
+        else:
+            order_clauses = [order_col.desc(), MarketPrice.id.desc()]
+
         count_query = select(func.count()).select_from(query.order_by(None).subquery())
         total_count = db.scalar(count_query) or 0
 
         items = db.scalars(
-            query.order_by(MarketPrice.reported_date.desc(), MarketPrice.id.desc())
+            query.order_by(*order_clauses)
             .offset(skip)
             .limit(limit)
         ).unique().all()
@@ -101,14 +165,13 @@ class PriceRepository:
         """
         Retrieves the latest verified, non-superseded price observation for each (crop, market) pair
         using standard SQL window function ROW_NUMBER().
+        District filtering resolves through the associated market's canonical district field and aliases.
         """
         # Base filter for active verified prices
         base_filter = [
             MarketPrice.superseded_by_id.is_(None),
             MarketPrice.verification_status == "verified",
         ]
-        if district:
-            base_filter.append(func.lower(MarketPrice.district) == district.strip().lower())
 
         # Subquery assigning row numbers partitioned by crop and market
         rn_col = func.row_number().over(
@@ -123,6 +186,16 @@ class PriceRepository:
             )
             .where(*base_filter)
         )
+
+        if district and district.strip():
+            targets = _resolve_district_targets(district)
+            subq_stmt = subq_stmt.join(Market, MarketPrice.market_id == Market.id).where(
+                or_(
+                    func.lower(Market.district).in_(targets),
+                    func.lower(MarketPrice.district).in_(targets),
+                )
+            )
+
         if category:
             subq_stmt = subq_stmt.join(Crop, MarketPrice.crop_id == Crop.id).where(
                 func.lower(Crop.category) == category.strip().lower()
@@ -160,25 +233,39 @@ class PriceRepository:
     ) -> List[MarketPrice]:
         """
         Retrieves the latest verified price across all markets for a specific crop.
+        District filtering resolves through the associated market's canonical district field and aliases.
         """
         base_filter = [
             MarketPrice.crop_id == crop_id,
             MarketPrice.superseded_by_id.is_(None),
             MarketPrice.verification_status == "verified",
         ]
-        if district:
-            base_filter.append(func.lower(MarketPrice.district) == district.strip().lower())
 
         rn_col = func.row_number().over(
             partition_by=[MarketPrice.market_id],
             order_by=[MarketPrice.reported_date.desc(), MarketPrice.id.desc()],
         ).label("rn")
 
-        ranked_subq = (
-            select(MarketPrice.id.label("mp_id"), rn_col)
-            .where(*base_filter)
-            .subquery()
-        )
+        if district and district.strip():
+            targets = _resolve_district_targets(district)
+            ranked_subq = (
+                select(MarketPrice.id.label("mp_id"), rn_col)
+                .join(Market, MarketPrice.market_id == Market.id)
+                .where(
+                    *base_filter,
+                    or_(
+                        func.lower(Market.district).in_(targets),
+                        func.lower(MarketPrice.district).in_(targets),
+                    ),
+                )
+                .subquery()
+            )
+        else:
+            ranked_subq = (
+                select(MarketPrice.id.label("mp_id"), rn_col)
+                .where(*base_filter)
+                .subquery()
+            )
 
         query = (
             select(MarketPrice)
@@ -385,4 +472,34 @@ class PriceRepository:
             current_id = predecessor_id
 
         return False
+
+    @staticmethod
+    def update_verification_status(
+        db: Session,
+        price_id: int,
+        new_status: str,
+        anomaly_reason: Optional[str] = None,
+    ) -> Optional[MarketPrice]:
+        """
+        Updates the verification status of a market price observation during administrative review.
+        """
+        record = db.scalar(
+            select(MarketPrice)
+            .options(
+                joinedload(MarketPrice.crop),
+                joinedload(MarketPrice.market),
+            )
+            .where(MarketPrice.id == price_id)
+        )
+        if not record:
+            return None
+
+        record.verification_status = new_status
+        if anomaly_reason is not None:
+            record.anomaly_reason = anomaly_reason
+
+        db.commit()
+        db.refresh(record)
+        return record
+
 

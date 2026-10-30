@@ -9,6 +9,7 @@ import { BuyersPage } from './pages/BuyersPage';
 import { NearbyMarketsPage } from './pages/NearbyMarketsPage';
 import { KnowledgeHubPage } from './pages/KnowledgeHubPage';
 import { PriceTrendsPage } from './pages/PriceTrendsPage';
+import { DemandTrendsPage } from './pages/DemandTrendsPage';
 import { SalePlannerPage } from './pages/SalePlannerPage';
 import { AlertsPage } from './pages/AlertsPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -37,6 +38,8 @@ export const App: React.FC = () => {
             <Route path="buyers" element={<BuyersPage />} />
             <Route path="knowledge-hub" element={<KnowledgeHubPage />} />
             <Route path="price-trends" element={<PriceTrendsPage />} />
+            <Route path="demand-trends" element={<DemandTrendsPage />} />
+            <Route path="demand" element={<DemandTrendsPage />} />
             <Route path="sale-planner" element={<SalePlannerPage />} />
             <Route path="alerts" element={<AlertsPage />} />
             <Route path="settings" element={<SettingsPage />} />

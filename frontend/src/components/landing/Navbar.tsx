@@ -24,6 +24,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const navItems = [
     { to: '/', label: 'Home', k: 'ಮುಖಪುಟ' },
     { to: '/market-prices', label: 'Market Prices', k: 'ಮಾರುಕಟ್ಟೆ ಬೆಲೆ' },
+    { to: '/demand-trends', label: 'Demand Trends', k: 'ಬೇಡಿಕೆ ಮಾಹಿತಿ' },
     { to: '/nearby-markets', label: 'Nearby Markets', k: 'ಹತ್ತಿರದ ಮಾರುಕಟ್ಟೆ' },
     { to: '/smart-sell', label: 'Smart Sell', k: 'ಸ್ಮಾರ್ಟ್ ಮಾರಾಟ' },
     { to: '/knowledge-hub', label: 'Knowledge Hub', k: 'ಜ್ಞಾನ ಕೇಂದ್ರ' },

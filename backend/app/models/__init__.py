@@ -2,6 +2,7 @@ from backend.app.db.base import Base, TimestampMixin
 from backend.app.models.crop import Crop
 from backend.app.models.market import Market, DistrictMarketCoverage
 from backend.app.models.price import MarketPrice
+from backend.app.models.arrival import MarketArrival
 from backend.app.models.trend import DemandTrend
 from backend.app.models.buyer import Buyer, BuyerRequirement, BuyerOffer
 from backend.app.models.transport import (
@@ -20,6 +21,7 @@ __all__ = [
     "Market",
     "DistrictMarketCoverage",
     "MarketPrice",
+    "MarketArrival",
     "DemandTrend",
     "Buyer",
     "BuyerRequirement",

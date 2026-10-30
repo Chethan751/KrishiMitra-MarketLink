@@ -658,6 +658,61 @@ def test_review_queue_filter_by_status(api_client):
     assert "exceeds historical 99th percentile" in data["items"][0]["anomaly_reason"]
 
 
+def test_review_queue_access_denied_for_ordinary_users(api_client):
+    """Ordinary users (e.g. 'farmer' or 'user') cannot access the review queue."""
+    res_user = api_client.get("/api/v1/prices/review/queue", headers={"X-Role": "user"})
+    assert res_user.status_code == 403
+    assert "administrative reviewer" in res_user.json()["detail"].lower()
+
+    res_farmer = api_client.get("/api/v1/prices/review/queue", headers={"X-Role": "farmer"})
+    assert res_farmer.status_code == 403
+
+
+def test_review_action_approve_observation(api_client):
+    """Authorized reviewers can approve a pending observation into verified status."""
+    # Price ID 6 is pending_verification
+    # Attempt with ordinary user role -> 403 Forbidden
+    res_unauth = api_client.post("/api/v1/prices/review/6/approve", headers={"X-Role": "user"})
+    assert res_unauth.status_code == 403
+
+    # Attempt with reviewer role -> 200 OK
+    res = api_client.post("/api/v1/prices/review/6/approve", headers={"X-Role": "reviewer"})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["id"] == 6
+    assert data["verification_status"] == "verified"
+
+    # Now verify that record 6 is returned on public endpoints
+    res_pub = api_client.get("/api/v1/prices?crop_code=tomato")
+    assert res_pub.status_code == 200
+    items = res_pub.json()["items"]
+    assert any(item["id"] == 6 for item in items)
+
+
+def test_review_action_reject_observation(api_client):
+    """Authorized reviewers can reject an observation with mandatory audit rationale."""
+    # Attempt with ordinary user role -> 403 Forbidden
+    res_unauth = api_client.post(
+        "/api/v1/prices/review/7/reject",
+        headers={"X-Role": "farmer"},
+        json={"rejection_reason": "Price spike confirmed invalid by APMC secretary"}
+    )
+    assert res_unauth.status_code == 403
+
+    # Attempt with reviewer role -> 200 OK
+    res = api_client.post(
+        "/api/v1/prices/review/7/reject",
+        headers={"X-Role": "reviewer"},
+        json={"rejection_reason": "Price spike confirmed invalid by APMC secretary"}
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["id"] == 7
+    assert data["verification_status"] == "rejected"
+    assert data["anomaly_reason"] == "Price spike confirmed invalid by APMC secretary"
+
+
+
 # ==============================================================================
 # 7. CORRECTION LINEAGE CYCLE DETECTION TESTS
 # ==============================================================================
