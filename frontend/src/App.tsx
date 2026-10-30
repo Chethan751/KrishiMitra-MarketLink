@@ -6,6 +6,10 @@ import { DashboardPage } from './pages/DashboardPage';
 import { MarketPricesPage } from './pages/MarketPricesPage';
 import { SmartSellPage } from './pages/SmartSellPage';
 import { BuyersPage } from './pages/BuyersPage';
+import { BuyerRegistrationPage } from './pages/BuyerRegistrationPage';
+import { BuyerVerificationPage } from './pages/BuyerVerificationPage';
+import { FarmerEnquiriesPage } from './pages/FarmerEnquiriesPage';
+import { BuyerEnquiriesPage } from './pages/BuyerEnquiriesPage';
 import { NearbyMarketsPage } from './pages/NearbyMarketsPage';
 import { KnowledgeHubPage } from './pages/KnowledgeHubPage';
 import { PriceTrendsPage } from './pages/PriceTrendsPage';
@@ -36,6 +40,10 @@ export const App: React.FC = () => {
             <Route path="smart-sell" element={<SmartSellPage />} />
             <Route path="nearby-markets" element={<NearbyMarketsPage />} />
             <Route path="buyers" element={<BuyersPage />} />
+            <Route path="buyers/register" element={<BuyerRegistrationPage />} />
+            <Route path="buyers/review" element={<BuyerVerificationPage />} />
+            <Route path="enquiries/farmer" element={<FarmerEnquiriesPage />} />
+            <Route path="enquiries/buyer" element={<BuyerEnquiriesPage />} />
             <Route path="knowledge-hub" element={<KnowledgeHubPage />} />
             <Route path="price-trends" element={<PriceTrendsPage />} />
             <Route path="demand-trends" element={<DemandTrendsPage />} />

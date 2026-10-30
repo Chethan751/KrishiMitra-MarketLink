@@ -8,7 +8,8 @@ if TYPE_CHECKING:
     from backend.app.models.price import MarketPrice
     from backend.app.models.trend import DemandTrend
     from backend.app.models.arrival import MarketArrival
-    from backend.app.models.buyer import BuyerRequirement, BuyerOffer
+    from backend.app.models.buyer import BuyerRequirement, BuyerOffer, BuyerCrop
+    from backend.app.models.enquiry import FarmerEnquiry
     from backend.app.models.produce import FarmerProduceLot
 
 
@@ -60,6 +61,8 @@ class Crop(Base, TimestampMixin):
     demand_trends: Mapped[List["DemandTrend"]] = relationship("DemandTrend", back_populates="crop", cascade="all, delete-orphan")
     buyer_requirements: Mapped[List["BuyerRequirement"]] = relationship("BuyerRequirement", back_populates="crop")
     buyer_offers: Mapped[List["BuyerOffer"]] = relationship("BuyerOffer", back_populates="crop")
+    buyer_crops: Mapped[List["BuyerCrop"]] = relationship("BuyerCrop", back_populates="crop")
+    farmer_enquiries: Mapped[List["FarmerEnquiry"]] = relationship("FarmerEnquiry", back_populates="crop")
     produce_lots: Mapped[List["FarmerProduceLot"]] = relationship("FarmerProduceLot", back_populates="crop")
 
     def __repr__(self) -> str:

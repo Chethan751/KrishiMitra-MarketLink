@@ -1,6 +1,64 @@
 # Project Status: KrishiMitra MarketLink
 
-**Current Status:** Phase 6.3E Completed — End-to-End Integration Verification & Master Reconciliation (Branch: `feature/price-ingestion`)
+**Current Status:** Phase 8 Completed — Nearby Buyers & Buyer Discovery (Branch: `feature/buyer-discovery`)
+
+---
+
+## Phase 8 Implementation Summary: Nearby Buyers & Buyer Discovery (Subphases 8.1–8.9)
+
+### 1. Module Scope & Governance
+- **Branch**: `feature/buyer-discovery`
+- **Database Migration**: `database/migrations/versions/0006_buyer_discovery_enquiries.py` applied cleanly on PostgreSQL 18.
+- **Verification Invariant**: Strictly zero fabricated buyer identities, contact details, or purchase offers. Self-registered entities default to `pending_verification` (`is_verified = False`).
+- **Privacy Enforcement**: Farmer mobile phone privacy consent gate; phone numbers are masked unless explicit consent is granted.
+- **Geolocation Honesty**: Haversine distance calculations explicitly labeled as `"Straight-line distance (Haversine)"` with honest district/taluk fallbacks (`distance_km = null`) when GPS is omitted.
+
+### 2. Delivered Components
+- **Subphase 8.1 (Source Research)**:
+  - `docs/phase8/phase8_1_buyer_source_research.md`
+  - `docs/phase8/phase8_1_source_comparison.csv`
+  - `docs/phase8/phase8_1_data_availability_matrix.md`
+- **Subphase 8.2 (Database Design & Models)**:
+  - Models: `Buyer`, `BuyerCrop`, `BuyerVerificationDocument`, `BuyerMarketCoverage`, `BuyerAuditLog`, `FarmerEnquiry`, `BuyerEnquiryResponse`.
+  - Migration: `0006_buyer_discovery_enquiries.py`.
+  - Documentation: `docs/phase8/phase8_2_database_design.md`.
+- **Subphases 8.3–8.7 (Backend Services, Repositories & APIs)**:
+  - Schemas: `backend/app/schemas/buyer.py`, `backend/app/schemas/enquiry.py`.
+  - Repositories: `backend/app/repositories/buyer_repository.py`, `backend/app/repositories/enquiry_repository.py`.
+  - Services: `backend/app/services/buyer_service.py`, `backend/app/services/enquiry_service.py`.
+  - Routes: `backend/app/api/routes/buyers.py`, `backend/app/api/routes/enquiries.py`.
+- **Subphase 8.8 (Frontend Discovery & Management UI)**:
+  - Types: `frontend/src/types/buyer.ts`, `frontend/src/types/enquiry.ts`.
+  - Services: `frontend/src/services/buyerService.ts`, `frontend/src/services/enquiryService.ts`.
+  - Pages:
+    - `frontend/src/pages/BuyersPage.tsx`
+    - `frontend/src/pages/BuyerRegistrationPage.tsx`
+    - `frontend/src/pages/BuyerVerificationPage.tsx`
+    - `frontend/src/pages/FarmerEnquiriesPage.tsx`
+    - `frontend/src/pages/BuyerEnquiriesPage.tsx`
+  - Navigation: Updated `frontend/src/components/landing/Navbar.tsx` and `frontend/src/App.tsx`.
+- **Subphase 8.9 (Testing, Security & Quality Audit)**:
+  - Backend pytest: **226/226 passed** (100% across 16 test suites).
+  - Frontend vitest: **35/35 passed** (100% across 5 test suites).
+  - Frontend build: **Passed** (`tsc -b && vite build` succeeded in 25.62s).
+  - Documentation:
+    - `docs/phase8/phase8_3_buyer_registration.md`
+    - `docs/phase8/phase8_4_buyer_verification.md`
+    - `docs/phase8/phase8_5_crop_wise_discovery.md`
+    - `docs/phase8/phase8_6_nearby_buyer_search.md`
+    - `docs/phase8/phase8_7_farmer_enquiries.md`
+    - `docs/phase8/phase8_8_api_frontend_integration.md`
+    - `docs/phase8/phase8_9_testing_and_security_audit.md`
+    - `docs/phase8/phase8_completion_report.md`
+
+---
+
+## Phase 7 Implementation Summary: Demand Trends Intelligence
+
+- **Database Migration**: `0005_demand_trends_and_arrivals.py` introducing `market_demand_aggregates` and `market_arrivals`.
+- **Service & Calculation Layer**: `DemandIntelligenceService` with volume aggregation, modal price calculations, and multi-market comparison.
+- **Frontend Intelligence**: `frontend/src/pages/DemandTrendsPage.tsx` with Recharts volume vs. price visualization, district coverage audits, and authentic Karnataka market comparisons.
+- **Backend Tests**: 17 tests in `test_demand_intelligence.py` validating data invariants and trend integrity.
 
 ---
 
