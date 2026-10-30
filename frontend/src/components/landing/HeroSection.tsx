@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router-dom';
 import {
   Search,
@@ -15,14 +15,16 @@ import {
   CheckCircle2,
   X,
 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import farmerVideo from '../../assets/farmer-ploughing.mp4';
 import heroPoster from '../../assets/hero-farm.jpg';
 import imgPrices from '../../assets/card-prices.png';
 import imgMarkets from '../../assets/card-markets-clean.png';
 import imgSell from '../../assets/card-sell.png';
 import imgOffline from '../../assets/card-offline.png';
+import { marketService } from '../../services';
 
-const districts = [
+const DEFAULT_DISTRICTS = [
   'Karnataka',
   'Bengaluru',
   'Mysuru',
@@ -44,6 +46,20 @@ export const HeroSection: React.FC = () => {
   const [q, setQ] = useState('');
   const [loc, setLoc] = useState('Karnataka');
   const [offlineModalOpen, setOfflineModalOpen] = useState(false);
+
+  // Dynamic districts from Market Master
+  const { data: districtsData } = useQuery({
+    queryKey: ['market-districts'],
+    queryFn: () => marketService.getDistricts(),
+    staleTime: 10 * 60 * 1000,
+  });
+
+  const availableDistricts = useMemo(() => {
+    if (districtsData?.items && districtsData.items.length > 0) {
+      return ['Karnataka', ...districtsData.items.map((i) => i.district)];
+    }
+    return DEFAULT_DISTRICTS;
+  }, [districtsData]);
 
   // Video Ref for continuous background playback
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -197,7 +213,7 @@ export const HeroSection: React.FC = () => {
                     onChange={(e) => setLoc(e.target.value)}
                     className="appearance-none bg-transparent pr-6 outline-none text-foreground font-semibold cursor-pointer"
                   >
-                    {districts.map((d) => (
+                    {availableDistricts.map((d) => (
                       <option key={d} value={d} className="text-foreground bg-card">
                         {d}
                       </option>

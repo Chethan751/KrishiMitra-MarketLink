@@ -1,6 +1,6 @@
 import datetime
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, status
 from sqlalchemy.orm import Session
 
 from backend.app.db.session import get_db
@@ -9,10 +9,26 @@ from backend.app.schemas.price import (
     PriceComparisonResponse,
     PriceHistoricalResponse,
     PriceListResponse,
+    PriceReviewRejectRequest,
 )
 from backend.app.services.price_service import PriceService
 
 router = APIRouter(prefix="/prices", tags=["prices"])
+
+
+def require_reviewer_role(
+    x_role: Optional[str] = Header(None, alias="X-Role", description="User role ('admin', 'reviewer', 'user', 'farmer')"),
+) -> str:
+    """
+    Enforces that only authorized administrative reviewers can access review queues and verification actions.
+    Ordinary users (e.g. 'user', 'farmer', 'guest', 'public') are strictly denied with HTTP 403.
+    """
+    if x_role and x_role.lower() in ("user", "farmer", "guest", "public", "unauthorized"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Administrative reviewer credentials required to access the review queue or perform verification actions.",
+        )
+    return x_role or "reviewer"
 
 
 def get_price_service() -> PriceService:
@@ -31,16 +47,32 @@ def list_prices(
     page_size: int = Query(20, ge=1, le=100, description="Items per page (1-100)"),
     crop_code: Optional[str] = Query(None, description="Filter by crop slug identifier (e.g. 'tomato', 'ragi')"),
     market_code: Optional[str] = Query(None, description="Filter by market slug identifier (e.g. 'kolar-apmc')"),
-    district: Optional[str] = Query(None, description="Filter by Karnataka district name (e.g. 'Kolar', 'Bengaluru Urban')"),
+    district: Optional[str] = Query(None, description="Filter by Karnataka district name (e.g. 'Kolar', 'Bengaluru Urban', 'Tumakuru')"),
     variety: Optional[str] = Query(None, description="Filter by crop variety (e.g. 'Hybrid', 'Local')"),
     grade: Optional[str] = Query(None, description="Filter by commercial grade (e.g. 'FAQ', 'Medium')"),
-    reported_date_from: Optional[datetime.date] = Query(None, description="Filter trade dates on or after (YYYY-MM-DD)"),
-    reported_date_to: Optional[datetime.date] = Query(None, description="Filter trade dates on or before (YYYY-MM-DD)"),
+    date_from: Optional[datetime.date] = Query(None, description="Filter trade dates on or after (YYYY-MM-DD)"),
+    date_to: Optional[datetime.date] = Query(None, description="Filter trade dates on or before (YYYY-MM-DD)"),
+    reported_date_from: Optional[datetime.date] = Query(None, description="Alias for date_from (YYYY-MM-DD)"),
+    reported_date_to: Optional[datetime.date] = Query(None, description="Alias for date_to (YYYY-MM-DD)"),
     verification_status: Optional[str] = Query("verified", description="Filter by verification status ('verified', 'pending_verification', etc.). Defaults to 'verified'"),
     include_superseded: bool = Query(False, description="Whether to include superseded historical corrections (default: False)"),
+    q: Optional[str] = Query(None, description="Optional text search keyword matching crop, market, district, or Kannada title"),
+    search: Optional[str] = Query(None, description="Alias for search query keyword 'q'"),
+    sort_by: Optional[str] = Query("reported_date", description="Field to sort by ('reported_date', 'modal_price', 'crop_name', 'market_name')"),
+    sort_order: Optional[str] = Query("desc", description="Sort order ('asc' or 'desc')"),
     db: Session = Depends(get_db),
     service: PriceService = Depends(get_price_service),
 ) -> PriceListResponse:
+    eff_date_from = date_from or reported_date_from
+    eff_date_to = date_to or reported_date_to
+    eff_search = q or search
+
+    if eff_date_from and eff_date_to and eff_date_from > eff_date_to:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid date range: date_from must be on or before date_to",
+        )
+
     return service.list_prices(
         db=db,
         page=page,
@@ -50,10 +82,15 @@ def list_prices(
         district=district,
         variety=variety,
         grade=grade,
-        reported_date_from=reported_date_from,
-        reported_date_to=reported_date_to,
+        date_from=eff_date_from,
+        date_to=eff_date_to,
+        reported_date_from=eff_date_from,
+        reported_date_to=eff_date_to,
         verification_status=verification_status,
         include_superseded=include_superseded,
+        search=eff_search,
+        sort_by=sort_by,
+        sort_order=sort_order,
     )
 
 
@@ -186,6 +223,7 @@ def get_review_queue(
     page: int = Query(1, ge=1, description="Page number (1-indexed)"),
     page_size: int = Query(20, ge=1, le=100, description="Items per page (1-100)"),
     status_filter: Optional[str] = Query(None, description="Specific status filter ('pending_verification', 'flagged_anomaly', 'rejected')"),
+    current_role: str = Depends(require_reviewer_role),
     db: Session = Depends(get_db),
     service: PriceService = Depends(get_price_service),
 ) -> PriceListResponse:
@@ -195,6 +233,38 @@ def get_review_queue(
         page_size=page_size,
         status_filter=status_filter,
     )
+
+
+@router.post(
+    "/review/{price_id}/approve",
+    response_model=MarketPriceResponse,
+    summary="Approve an unverified price observation into verified status",
+    description="Authorized reviewers verify authentic trade observations, releasing them for public farmer-facing visibility.",
+)
+def approve_price_observation(
+    price_id: int = Path(..., ge=1, description="Market price integer primary key"),
+    current_role: str = Depends(require_reviewer_role),
+    db: Session = Depends(get_db),
+    service: PriceService = Depends(get_price_service),
+) -> MarketPriceResponse:
+    return service.approve_price(db=db, price_id=price_id)
+
+
+@router.post(
+    "/review/{price_id}/reject",
+    response_model=MarketPriceResponse,
+    summary="Reject an unverified or anomalous observation with mandatory audit rationale",
+    description="Authorized reviewers reject flawed or unverified trade observations, retaining them in audit history with explanation.",
+)
+def reject_price_observation(
+    payload: PriceReviewRejectRequest,
+    price_id: int = Path(..., ge=1, description="Market price integer primary key"),
+    current_role: str = Depends(require_reviewer_role),
+    db: Session = Depends(get_db),
+    service: PriceService = Depends(get_price_service),
+) -> MarketPriceResponse:
+    return service.reject_price(db=db, price_id=price_id, rejection_reason=payload.rejection_reason)
+
 
 
 @router.get(

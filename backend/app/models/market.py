@@ -8,6 +8,7 @@ from backend.app.db.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
     from backend.app.models.price import MarketPrice
+    from backend.app.models.arrival import MarketArrival
     from backend.app.models.trend import DemandTrend
     from backend.app.models.transport import TransporterQuotation, TransportCostCalculation
 
@@ -81,6 +82,7 @@ class Market(Base, TimestampMixin):
 
     # Relationships (Existing from Phase 3 - Preserved intact)
     market_prices: Mapped[List["MarketPrice"]] = relationship("MarketPrice", back_populates="market", cascade="all, delete-orphan")
+    market_arrivals: Mapped[List["MarketArrival"]] = relationship("MarketArrival", back_populates="market", cascade="all, delete-orphan")
     demand_trends: Mapped[List["DemandTrend"]] = relationship("DemandTrend", back_populates="market")
     quotations: Mapped[List["TransporterQuotation"]] = relationship("TransporterQuotation", back_populates="destination_market")
     transport_calculations: Mapped[List["TransportCostCalculation"]] = relationship("TransportCostCalculation", back_populates="destination_market")

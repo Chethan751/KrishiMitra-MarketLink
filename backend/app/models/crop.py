@@ -7,6 +7,7 @@ from backend.app.db.base import Base, TimestampMixin
 if TYPE_CHECKING:
     from backend.app.models.price import MarketPrice
     from backend.app.models.trend import DemandTrend
+    from backend.app.models.arrival import MarketArrival
     from backend.app.models.buyer import BuyerRequirement, BuyerOffer
     from backend.app.models.produce import FarmerProduceLot
 
@@ -55,6 +56,7 @@ class Crop(Base, TimestampMixin):
 
     # Relationships
     market_prices: Mapped[List["MarketPrice"]] = relationship("MarketPrice", back_populates="crop", cascade="all, delete-orphan")
+    market_arrivals: Mapped[List["MarketArrival"]] = relationship("MarketArrival", back_populates="crop", cascade="all, delete-orphan")
     demand_trends: Mapped[List["DemandTrend"]] = relationship("DemandTrend", back_populates="crop", cascade="all, delete-orphan")
     buyer_requirements: Mapped[List["BuyerRequirement"]] = relationship("BuyerRequirement", back_populates="crop")
     buyer_offers: Mapped[List["BuyerOffer"]] = relationship("BuyerOffer", back_populates="crop")
