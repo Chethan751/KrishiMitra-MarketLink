@@ -1,6 +1,229 @@
 # Project Status: KrishiMitra MarketLink
 
-**Current Status:** Phase 6.3 In Progress — Source Authentication Evaluated & Controlled Master Mapping Validated
+**Current Status:** Phase 6.3E Completed — End-to-End Integration Verification & Master Reconciliation (Branch: `feature/price-ingestion`)
+
+---
+
+## Phase 6.3E Implementation Summary: End-to-End Integration Verification & Master Reconciliation
+
+### 1. Verification Scope & Findings
+- **Integration Test Suite ([`backend/tests/test_integration_phase6_3e.py`](file:///c:/Users/cc524/OneDrive/Desktop/Krishi%20Mitra/backend/tests/test_integration_phase6_3e.py))**:
+  - Validated end-to-end flow from offline ingestion to public and admin API endpoints.
+  - Verified that observations in `pending_verification` strictly yield 0 records across all farmer-facing public endpoints (`/api/v1/prices`, `/api/v1/prices/latest`, `/api/v1/prices/latest/crop/{code}`).
+  - Verified that unverified observations are accessible through the internal administrative review queue (`/api/v1/prices/review/queue`).
+  - Verified that statistical price anomalies are flagged (`flagged_anomaly`), hidden from public farmer queries, and retained for review with explanatory context.
+  - Verified that the freshness engine strictly calculates elapsed days from the reported trade date (`reported_date`), guaranteeing that cached prices retrieved today are never falsely labeled "fresh".
+  - Verified that superseded historical observations are strictly excluded from public price listings.
+
+### 2. Authentic Karnataka Master Reconciliation ([`docs/audits/phase6_3e_karnataka_master_reconciliation.csv`](file:///c:/Users/cc524/OneDrive/Desktop/Krishi%20Mitra/docs/audits/phase6_3e_karnataka_master_reconciliation.csv))
+- Comprehensive line-by-line categorization of all 540 live Karnataka records from data.gov.in:
+  - **Rejection Breakdown:** 272 `UNMAPPED_COMMODITY` (50.4%), 245 `UNMAPPED_MARKET` (45.4%), 23 `AMBIGUOUS_COMMODITY` (4.2%).
+  - **Identified Existing Master Format Variations:**
+    - Commodities: `Paddy(Common)` $\to$ `rice`, `Ragi(Finger Millet)` $\to$ `ragi`, `Green Gram(Moong)(Whole)` $\to$ `green_gram`, `Red gram/Arhar/Tur(whole)` $\to$ `tur`, `Black Gram(Urd Beans)(Whole)` $\to$ `black_gram`, `Sunflower/Sunflower Seed` $\to$ `sunflower`, `Foxtail Millet(Navane)` $\to$ `minor_millet`.
+    - Markets: Upstream "APMC" suffix variations on existing master yards: `Davangere APMC`, `Kalaburagi APMC`, `Shimoga APMC`, `APMC Hubballi`, `Ballari APMC`, `Gadag APMC`, `Vijayapura APMC`, `Mandya APMC`, `Ranebennur APMC`, `Bagalkot APMC`, `Chamarajanagar APMC`, `Arasikere APMC`.
+  - **Identified Secondary Karnataka APMC Yards for Phase 7 Expansion:** `K.R. Pet APMC` (Mandya), `Bangarpet APMC` (Kolar), `Bagepalli APMC` (Chikkaballapura), `Doddaballapur APMC` (Bengaluru Rural), `Bantwala APMC` (Dakshina Kannada), `Basava Kalayana APMC` (Bidar), `Gundlupet APMC` (Chamarajanagar), `Kumta APMC`, `Siddapur APMC`, `Yellapur APMC` (Uttara Kannada), etc.
+  - **Identified Major Commercial Crops for Phase 7 Master Expansion:** `Onion`, `Cauliflower`, `Cabbage`, `Brinjal`, `Ladies Finger`, `Carrot`, `Beetroot`, `Capsicum`.
+  - Full report delivered: [`docs/phase6/phase6_3e_integration_verification.md`](file:///c:/Users/cc524/OneDrive/Desktop/Krishi%20Mitra/docs/phase6/phase6_3e_integration_verification.md).
+
+### 3. Verification Metrics & Invariants
+- Total backend test suite: **171 out of 171 passed (100%)**.
+- Database schema drift check (`alembic check`): **0 new upgrade operations detected**.
+- PostgreSQL database counts intact: **36 Crops, 43 Markets, 0 Market Prices** (zero fabricated records).
+- Ready for Phase 7 authorization.
+
+---
+
+## Phase 6.3D Implementation Summary: Ingestion Orchestrator & CLI
+
+### 1. Ingestion Orchestrator Architecture ([`backend/app/jobs/ingest_prices.py`](file:///c:/Users/cc524/OneDrive/Desktop/Krishi%20Mitra/backend/app/jobs/ingest_prices.py))
+- **`run_ingestion_job()`**:
+  - Connects the complete ingestion pipeline in sequence:
+    $$\text{Source Client / Offline Reader} \longrightarrow \text{Parser} \longrightarrow \text{Anomaly Screener} \longrightarrow \text{Database Loader} \longrightarrow \text{PostgreSQL}$$
+  - **Live Mode (`--mode live`)**:
+    - Queries the official data.gov.in AGMARKNET Karnataka commodity resource via `OgdApiClient`.
+    - Supports pagination, exponential backoff, HTTP 429 `Retry-After`, and transient HTTP 5xx recovery.
+    - Requires authenticated API access; fails clearly when `OGD_API_KEY` is unconfigured.
+  - **Offline Mode (`--mode offline --file PATH`)**:
+    - Deterministically parses local CSV or JSON seed files via `OfflinePriceReader`.
+    - Validates file existence, non-emptiness, and UTF-8 encoding.
+    - Avoids double-parsing: directly consumes `valid_records` emitted by the reader.
+  - **Date Filtering (`--date YYYY-MM-DD`)**:
+    - Granular trade session date filtering in both live and offline modes.
+  - **Dry-Run Mode (`--dry-run`)**:
+    - Executes end-to-end retrieval, validation, entity resolution, anomaly screening, and duplicate detection.
+    - Accurately reports prospective inserts while guaranteeing zero mutations to PostgreSQL.
+  - **Error Handling & Observability**:
+    - Never masks network, authentication, or parsing failures as empty successful runs.
+    - Masks and redacts credentials across all log messages, URLs, and exception text using `redact_secrets()`.
+    - Manages database sessions safely (`try ... finally: db.close()`).
+- **`IngestionJobSummary`**:
+  - Pydantic model tracking: `execution_id`, `execution_mode`, `execution_started_at`, `execution_completed_at`, `source_name`, `total_records`, `valid_records`, `resolved_records`, `inserted_records`, `duplicate_records`, `flagged_anomalies`, `rejected_records`, `unresolved_crops`, `unresolved_markets`, `failed_batches`, `dry_run`, `status`, `error_message`.
+- **CLI & Scheduler Readiness**:
+  - Callable as `python -m backend.app.jobs.ingest_prices` with standard arguments.
+  - Formatted ASCII summary table or machine-readable JSON output (`--json-output`).
+  - Standard exit codes: 0 (success), 1 (pipeline/network/database failure), 2 (argument error) for Windows Task Scheduler and cron compatibility.
+
+### 2. Automated Test Suite ([`backend/tests/test_ingest_prices_job.py`](file:///c:/Users/cc524/OneDrive/Desktop/Krishi%20Mitra/backend/tests/test_ingest_prices_job.py))
+- 15 unit tests covering:
+  - Offline CSV execution, entity resolution, and database persistence.
+  - Offline JSON execution and persistence.
+  - Session date filtering.
+  - Live mode missing API key failure handling.
+  - Live mode mocked successful retrieval and parsing.
+  - Dry-run verification (0 rows added to PostgreSQL).
+  - Anomaly detection integration and database flagging.
+  - Multi-run duplicate reporting and idempotency.
+  - Invalid record rejection and accounting.
+  - Database commit failure handling and rollback.
+  - Secret redaction across audit summary and logs.
+  - CLI argument validation (missing file in offline mode, invalid date format).
+  - CLI `--json-output` machine-readable output.
+  - ASCII summary table formatter.
+- Backend test suite total: **167 out of 167 passed (100%)**.
+- Database schema drift check (`alembic check`): **0 new upgrade operations detected**.
+- PostgreSQL database counts intact: **36 Crops, 43 Markets, 0 Market Prices** (zero fabricated records).
+
+---
+
+## Phase 6.3C Implementation Summary: Statistical Price Anomaly Detection
+
+### 1. Statistical Screener Architecture ([`backend/app/ingestion/anomaly.py`](file:///c:/Users/cc524/OneDrive/Desktop/Krishi%20Mitra/backend/app/ingestion/anomaly.py))
+- **`PriceAnomalyScreener`**:
+  - Implements non-parametric median and Interquartile Range ($\text{IQR} = Q_3 - Q_1$) Tukey's fence outlier screening.
+  - Does not assume normal price distributions across commodities.
+  - Enforces a configurable spread floor (`min_spread_percentage = 0.10`, 10% of median) to prevent zero-IQR false positives on stable price series while catching genuine price spikes.
+  - Configurable historical lookback window (`window_days`, default 30 days) querying verified observations strictly preceding the candidate's reported date.
+  - Configurable minimum sample size (`min_sample_size`, default 5).
+  - Distinguishes under-sampled historical baselines (`insufficient_history=True`) from confirmed statistical outliers.
+  - Enforces crop and APMC market yard isolation so pricing distributions never cross-contaminate.
+  - Respects cultivar variety and commercial grade compatibility (`match_variety=True`, `match_grade=True`).
+  - Filters out unverified, pending, flagged, and superseded records (`superseded_by_id IS NULL`, `verification_status == 'verified'`).
+  - Safely sanitizes non-positive, null, and non-numeric historical entries, preventing division-by-zero.
+- **`AnomalyScreeningResult`**:
+  - Structured Pydantic result containing: `is_anomaly`, `anomaly_type` (`high_price`/`low_price`/`invalid_price`), `anomaly_reason`, `insufficient_history`, `sample_size`, `median_price`, `q1_price`, `q3_price`, `iqr`, `effective_iqr`, `lower_threshold`, `upper_threshold`, `window_days`, `recommended_status`, `audit_note`.
+- **Verification Lifecycle Safety**:
+  - Observations passing screening **never** auto-promote to `verified`; they retain `pending_verification`.
+  - Anomalous observations transition to `flagged_anomaly` with detailed, auditable diagnostic reasons.
+  - Pre-existing states (e.g. `rejected`, `superseded`) are preserved.
+- **Loader Integration ([`backend/app/ingestion/loader.py`](file:///c:/Users/cc524/OneDrive/Desktop/Krishi%20Mitra/backend/app/ingestion/loader.py))**:
+  - Accepts optional `screener` in constructor or `load_records()`.
+  - Retains genuine price spikes in `market_prices` with `verification_status = 'flagged_anomaly'` and `anomaly_reason` populated for administrative review via `PriceRepository.get_review_queue()`. Never silently drops observations.
+  - Tracks `flagged_anomalies` in `IngestionLoaderResult`.
+  - Supports dry-run evaluation.
+
+### 2. Automated Test Suite ([`backend/tests/test_price_anomaly.py`](file:///c:/Users/cc524/OneDrive/Desktop/Krishi%20Mitra/backend/tests/test_price_anomaly.py))
+- 17 unit tests covering:
+  - Normal observation screening preserving `pending_verification`.
+  - High-price anomaly detection with descriptive explanation.
+  - Low-price anomaly detection with descriptive explanation.
+  - Insufficient sample handling (minimum 5 required, distinguished from outliers).
+  - Zero historical records handling.
+  - Crop baseline isolation.
+  - APMC market baseline isolation.
+  - Variety and commercial grade compatibility (Hybrid vs Local, Super vs FAQ).
+  - NULL variety matching (`variety=None`).
+  - Exclusion of superseded, pending, and unverified records from baseline.
+  - Null, zero, negative, and invalid historical values safety.
+  - Candidate non-positive price validation.
+  - Stable price series ($\text{IQR} = 0$) spread-floor protection and genuine spike detection.
+  - Existing verification state preservation (`rejected` preserved).
+  - Genuine price spikes retained in PostgreSQL and queryable via admin review queue.
+  - Dry-run screening with `PriceIngestionLoader`.
+  - Numerical parameter validation in constructor.
+- Backend test suite total: **152 out of 152 passed (100%)**.
+- Database schema drift check (`alembic check`): **0 new upgrade operations detected**.
+- PostgreSQL database counts intact: **36 Crops, 43 Markets, 0 Market Prices** (zero fabricated records).
+
+---
+
+## Phase 6.3B Implementation Summary: Database Ingestion Loader
+
+### 1. Ingestion Loader Architecture ([`backend/app/ingestion/loader.py`](file:///c:/Users/cc524/OneDrive/Desktop/Krishi%20Mitra/backend/app/ingestion/loader.py))
+- **`PriceIngestionLoader`**:
+  - Accepts validated `ParsedPriceRecord` objects from upstream parser or offline reader.
+  - Resolves canonical `crop_code` $\to$ active `Crop.id` and `market_code` $\to$ active `Market.id`.
+  - Rejects inactive or unmapped master codes, routing them to `IngestionExceptionHandler` as `UNRESOLVED_CROP_CODE` or `UNRESOLVED_MARKET_CODE`.
+  - Preserves verbatim source titles, market names, trade dates, units, and original source references.
+  - Preserves variety and grade nullability faithfully without injecting synthetic values.
+  - New observations default to `verification_status = 'pending_verification'`.
+  - Employs savepoints (`db.begin_nested()`) around individual record insertions to cleanly isolate integrity conflicts without corrupting the parent transaction.
+  - Executes in configurable transactional batches (default: 100) with automatic rollback on unhandled batch commit failures.
+  - Dry-run mode (`dry_run=True`) validates and resolves without modifying database state.
+- **`IngestionLoaderResult`**:
+  - Structured Pydantic summary providing: `total_records`, `resolved_records`, `inserted_records`, `duplicate_records`, `rejected_records`, `unresolved_crops`, `unresolved_markets`, `failed_batches`, `dry_run`.
+
+### 2. Idempotency & Uniqueness Invariant Enforcement
+- Correctly differentiates two distinct database uniqueness constraints:
+  1. `uq_market_price_daily_source`: `UNIQUE (crop_id, market_id, variety, reported_date, source)` when variety is present.
+  2. `uq_market_price_null_variety`: Partial unique index on `(crop_id, market_id, reported_date, source) WHERE variety IS NULL` when variety is `None`.
+- Dual-layer deduplication:
+  - In-memory intra-batch deduplication via `seen_keys` set to prevent collisions within a single payload.
+  - Pre-insertion database query check (`_is_database_duplicate`) matching exact variety nullability.
+  - Secondary savepoint insulation handling unexpected concurrent database collisions.
+
+### 3. Automated Test Suite ([`backend/tests/test_ingestion_loader.py`](file:///c:/Users/cc524/OneDrive/Desktop/Krishi%20Mitra/backend/tests/test_ingestion_loader.py))
+- 17 unit tests covering:
+  - Successful record insertion and field integrity.
+  - Initial verification status default (`pending_verification`) and override behavior.
+  - Crop master resolution failure and inactive crop rejection.
+  - Market master resolution failure and inactive market rejection.
+  - Null variety uniqueness invariant and duplicate detection (`uq_market_price_null_variety`).
+  - Non-null variety uniqueness and distinct cultivar differentiation.
+  - Intra-batch duplicate prevention.
+  - Multi-run bulk idempotency across identical payloads.
+  - Dry-run validation and duplicate reporting without database mutation.
+  - Batch transaction chunking and rollback on commit failure.
+  - Invalid batch size parameter validation.
+  - Empty payload handling.
+  - Verbatim source provenance preservation (units, titles, source URLs, raw reference IDs).
+- Backend test suite total: **135 out of 135 passed (100%)**.
+- Database schema drift check (`alembic check`): **0 new upgrade operations detected**.
+- PostgreSQL database counts intact: **36 Crops, 43 Markets, 0 Market Prices** (zero fabricated records).
+
+---
+
+## Phase 6.3A Implementation Summary: Source Client & Offline Seed Reader
+
+### 1. OGD API Client Implementation ([`backend/app/ingestion/client.py`](file:///c:/Users/cc524/OneDrive/Desktop/Krishi%20Mitra/backend/app/ingestion/client.py))
+- **`OgdApiClient`**:
+  - Securely reads `OGD_API_KEY` from application configuration (`backend.app.core.config.settings`).
+  - Redacts API keys across all URLs, exception strings, and log messages using `redact_secrets()`.
+  - Configurable pagination (`offset`, `limit=100` by default).
+  - Bounded exponential backoff with configurable `max_retries` (default: 3) and `backoff_factor` (default: 1.0).
+  - Rate limiting handling: parses and respects gateway `Retry-After` header on `HTTP 429`.
+  - Transient server error handling: automatically retries on `HTTP 500, 502, 503, 504`.
+  - Response validation: enforces JSON format and presence of mandatory `records` list. Never silently converts failed requests into empty datasets.
+  - Multi-page traversal: `fetch_all_karnataka_records()` iterates through paginated batches up to total available records.
+
+### 2. Offline Price Reader Implementation ([`backend/app/ingestion/client.py`](file:///c:/Users/cc524/OneDrive/Desktop/Krishi%20Mitra/backend/app/ingestion/client.py))
+- **`OfflinePriceReader`**:
+  - Supports both CSV and JSON offline seed formats.
+  - Validates file existence, non-emptiness, and UTF-8 encoding.
+  - Validates mandatory logical columns (`commodity`, `market`, `district`, `arrival_date`/`reported_date`, `modal_price`).
+  - Preserves original trade dates, source references, and reported values.
+  - Passes each observation through the canonical `parse_upstream_record()` parser.
+  - Routes rejected rows to `IngestionExceptionHandler` and outputs `OfflineReadResult`.
+  - Never creates synthetic prices and never treats unverified CSV data as verified automatically.
+
+### 3. Automated Test Suite ([`backend/tests/test_ingestion_client.py`](file:///c:/Users/cc524/OneDrive/Desktop/Krishi%20Mitra/backend/tests/test_ingestion_client.py))
+- 20 unit tests covering:
+  - Secret redaction in URLs and log messages.
+  - Missing API key exception (`OgdAuthenticationError`).
+  - Successful HTTP 200 response with Karnataka filters.
+  - Pagination traversal and batch termination.
+  - Empty valid response handling.
+  - Malformed non-JSON and missing `records` exceptions.
+  - HTTP 403 forbidden rejection.
+  - HTTP 429 rate limit retry with `Retry-After` header and exhaustion.
+  - HTTP 500 server error retries and exhaustion (`OgdServerError`).
+  - Network timeout retries and exhaustion (`OgdTimeoutError`).
+  - Missing file and empty file validation.
+  - Missing mandatory CSV headers validation.
+  - Successful CSV loading preserving dates, values, and units.
+  - Exception routing for invalid dates, price constraint violations, and ambiguous commodities.
+  - Valid JSON array and enveloped OGD JSON parsing.
+  - Malformed JSON syntax handling.
+- Total backend test suite: **118 out of 118 passed (100%)**.
 
 ---
 
